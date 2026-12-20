@@ -4,9 +4,9 @@ Telegram ⇄ QQ ⇄ Matrix 三向群聊消息桥。
 
 一条消息在任意一端发出，会被转发到另外两端：文本、图片、表情包（统一降级为图片）、回复关系、QQ 分享卡片（bilibili / 知乎 / 微信公众号）；置顶在 TG ⇄ Matrix 之间互通。TG/QQ 侧用 `[来源] 昵称:` 前缀标识作者，Matrix 侧用 appservice 傀儡账号（ghost）还原昵称与头像。
 
-它**不是**独立程序，而是 [antares-bot](https://github.com/Antares0982/antares-bot) 框架的一个插件模块（`modules/tri_lug.py`），`main.py` 只负责拉起框架。
+消息桥是 [antares-bot](https://github.com/Antares0982/antares-bot) 框架的插件模块（`modules/tri_lug.py`）。在仓库根目录运行 `antares_bot`，框架会自动发现并加载它。
 
-设计细节见 [`docs/design.md`](docs/design.md)，代码导览见 [`CLAUDE.md`](CLAUDE.md)。
+设计细节见 [`docs/design.md`](docs/design.md)，代码导览见 [`AGENTS.md`](AGENTS.md)。
 
 ## 架构
 
@@ -39,10 +39,10 @@ flake 只提供 **devShell**（Python 3.14 + antares-bot + mautrix + aiosqlite +
 
 ```bash
 nix develop                  # 进开发环境
-python main.py               # 运行（需要已填好的 bot_cfg.py）
+antares_bot                  # 运行（需要已填好的配置文件）
 
 # 或不进 shell 直接跑
-nix develop -c python main.py
+nix develop -c antares_bot
 ```
 
 `shellHook` 会在仓库根目录生成 `.nix-pyenv` 符号链接，指向 Nix store 里的 Python 虚拟环境。编辑器可使用 `.nix-pyenv/bin/python`，该链接也作为 GC root 防止环境被回收。
@@ -54,24 +54,32 @@ nix develop -c python main.py
 ```ini
 [Service]
 WorkingDirectory=/path/to/tri-lug
-ExecStart=/run/current-system/sw/bin/nix develop -c python main.py
+ExecStart=/run/current-system/sw/bin/nix develop -c antares_bot
 Restart=on-failure
 ```
 
 ## 配置
 
-所有配置放在仓库根目录的 `bot_cfg.py`（**已 gitignore，含密钥，不要提交**）。模板：
+框架默认读取 `~/.config/antares_bot/bot_cfg.py`。首次启动时若文件不存在，框架会生成模板并退出。填写 `BasicConfig` 并在同一个文件中添加 `TriLugConfig`。配置含密钥，请勿提交。
+
+如果同一用户运行多个机器人，可以在启动前用 `ANTARES_BOT_CONFIG` 指定独立配置文件，路径须为绝对路径或以 `~/` 开头。要沿用仓库根目录的旧配置，可以这样启动。
+
+```bash
+ANTARES_BOT_CONFIG="$PWD/bot_cfg.py" nix develop -c antares_bot
+```
+
+### 配置示例
 
 ```python
 class BasicConfig:
     TOKEN = "<telegram bot token>"
-    MASTER_ID = 0            # 管理员的 TG user id
+    MASTER_ID = 0  # 管理员的 TG user id
     LOCALE = "zh-CN"
     BOT_NAME = "tri-lug"
 
 
 class AntaresBotConfig:
-    PIKA_LOGGER_ENABLED = False   # 是否把日志推到 RabbitMQ
+    PIKA_LOGGER_ENABLED = False  # 是否把日志推到 RabbitMQ
     PULL_WHEN_STOP = True
     PIKA_CONFIG = {"host": "127.0.0.1", "port": 5672, "virtualhost": "/", "ssl": False}
     PATCH_TRACEBACK = True
@@ -79,40 +87,44 @@ class AntaresBotConfig:
 
 
 class TriLugConfig:
-    ENABLED = True            # False = 模块完全不加载（连暂停命令都不注册）
-    DRY_RUN = False           # True = 正常接收但不真发，只打印将要发送的内容
-    DB_PATH = ":memory:"      # IdMap 的 sqlite 文件路径，":memory:" 表示重启即丢
+    ENABLED = True  # False = 模块完全不加载（连暂停命令都不注册）
+    DRY_RUN = False  # True = 正常接收但不真发，只打印将要发送的内容
+    DB_PATH = ":memory:"  # IdMap 的 sqlite 文件路径，":memory:" 表示重启即丢
 
     # ── Telegram ──
     TG_ENABLED = True
-    TG_CHAT_ID = -100xxxxxxxxxx    # 被桥接的群 id（负数）
+    TG_CHAT_ID = -1001234567890  # 被桥接的群 id（负数）
 
     # ── QQ（NapCat ← tri-lug-qq-relay ← RabbitMQ）──
     QQ_ENABLED = True
-    QQ_GROUP_ID = 0           # 被桥接的 QQ 群号
-    QQ_SELF_UIN = 0           # 桥接 bot 自己的 QQ 号，用于防回环
-    QQ_EXCHANGE = "tri_lug"   # 必须与 relay 的 TRI_LUG_EXCHANGE 一致
+    QQ_GROUP_ID = 0  # 被桥接的 QQ 群号
+    QQ_SELF_UIN = 0  # 桥接 bot 自己的 QQ 号，用于防回环
+    QQ_EXCHANGE = "tri_lug"  # 必须与 relay 的 TRI_LUG_EXCHANGE 一致
     RMQ_HOST = "127.0.0.1"
     RMQ_PORT = 5672
     RMQ_USER = "<broker user>"
     RMQ_PASS = "<broker password>"
     RMQ_VHOST = "tri-lug"
-    RMQ_CAFILE = ""           # 三个证书路径都非空才启用 TLS；本机明文连接就留空
+    RMQ_CAFILE = ""  # 三个证书路径都非空才启用 TLS；本机明文连接就留空
     RMQ_CERTFILE = ""
     RMQ_KEYFILE = ""
 
     # ── Matrix（mautrix appservice）──
     MATRIX_ENABLED = True
-    MATRIX_HS_URL = "https://matrix.example.com"   # homeserver 地址
-    MATRIX_SERVER_NAME = "example.com"             # user/room id 里 : 后面的部分
-    MATRIX_ROOM_ID = "!xxxx:example.com"           # 房间 id 或 #alias（alias 会在启动时解析）
-    MATRIX_AS_ID = "<appservice id>"               # 与 registration 文件一致
+    MATRIX_HS_URL = "https://matrix.example.com"  # homeserver 地址
+    MATRIX_SERVER_NAME = "example.com"  # user/room id 里 : 后面的部分
+    MATRIX_ROOM_ID = "!xxxx:example.com"  # 房间 id 或 #alias（alias 会在启动时解析）
+    MATRIX_AS_ID = "<appservice id>"  # 与 registration 文件一致
     MATRIX_AS_TOKEN = "<as_token>"
     MATRIX_HS_TOKEN = "<hs_token>"
-    MATRIX_BOT_LOCALPART = "<sender_localpart>"    # 桥接 bot 账号，置顶需要它在房间里有 PL≥50
-    MATRIX_GHOST_PREFIX = "_prefix_"               # 傀儡账号前缀，必须落在 registration 的 users 独占正则内
+    MATRIX_BOT_LOCALPART = (
+        "<sender_localpart>"  # 桥接 bot 账号，置顶需要它在房间里有 PL≥50
+    )
+    MATRIX_GHOST_PREFIX = (
+        "_prefix_"  # 傀儡账号前缀，必须落在 registration 的 users 独占正则内
+    )
     MATRIX_LISTEN_HOST = "127.0.0.1"
-    MATRIX_LISTEN_PORT = 29328                     # 反代指向这里
+    MATRIX_LISTEN_PORT = 29328  # 反代指向这里
 
     # 可选：改写外发的 `[来源] 昵称:` 头部，按顺序 re.sub 整个 header
     # target 省略/None = 对所有目标生效，写 "qq"/"tg" 则只对该目标生效

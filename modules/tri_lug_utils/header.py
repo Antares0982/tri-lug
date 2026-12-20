@@ -23,6 +23,8 @@ import re
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from modules.config import TriLugConfig
+
 if TYPE_CHECKING:
     from modules.tri_lug_utils.bridge_message import BridgeMessage
 
@@ -33,16 +35,11 @@ _PLATFORM_LABEL = {"tg": "TG", "qq": "QQ", "matrix": "Matrix"}
 
 @lru_cache(maxsize=1)
 def _rules() -> tuple[tuple[re.Pattern[str], str, str | None], ...]:
-    try:
-        from bot_cfg import TriLugConfig
-
-        raw = getattr(TriLugConfig, "HEADER_REWRITES", []) or []
-    except Exception:
-        raw = []
+    raw = TriLugConfig.get("HEADER_REWRITES") or ()
     return tuple((re.compile(r["pattern"]), r["repl"], r.get("target")) for r in raw)
 
 
-def render_header(msg: "BridgeMessage", target_platform: str) -> str:
+def render_header(msg: BridgeMessage, target_platform: str) -> str:
     """Build `[label] name:` for `msg`'s author and apply the configured
     rewrites for the given `target_platform`."""
     label = _PLATFORM_LABEL.get(msg.platform, msg.platform)

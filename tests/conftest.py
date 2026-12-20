@@ -7,7 +7,6 @@ rather than by blocking.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,17 +24,15 @@ class AntaresBotConfig:
 
 
 class TriLugConfig:
-    HEADER_REWRITES = []
+    DB_PATH = ":memory:"
+    TG_CHAT_ID = -100123
 """
 
 with TemporaryDirectory() as _dir, pytest.MonkeyPatch.context() as _patch:
-    _path = Path(_dir) / "bot_cfg.py"
+    _path = Path(_dir) / "tri-lug-test.py"
     _path.write_text(_TEST_CONFIG, encoding="utf-8")
     _patch.setenv("ANTARES_BOT_CONFIG", str(_path))
     from antares_bot import init_hooks
-
-# The bridge also imports bot_cfg directly for header rewrites.
-sys.modules["bot_cfg"] = init_hooks._user_cfg
 
 from modules.tri_lug_utils.adapters import MockAdapter
 from modules.tri_lug_utils.bridge_message import MATRIX, QQ, TG
@@ -51,6 +48,11 @@ from modules.tri_lug_utils.router import Router
 ROOM = "default"
 GROUP_ID = 222
 SELF_UIN = 10000
+
+
+@pytest.fixture
+def cfg():
+    return init_hooks._user_cfg
 
 
 def gif_bytes(frames: int = 1) -> bytes:

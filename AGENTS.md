@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## What this is
 
-`tri-lug` is a three-way group-chat message bridge between **Telegram ⇄ QQ ⇄ Matrix**. It is not a standalone app: it is a plugin **module** (`modules/tri_lug.py`) for the external [antares-bot](https://github.com/Antares0982/antares-bot) Telegram bot framework. `main.py` just calls `antares_bot.__main__.bootstrap().run()`; antares-bot discovers and loads the module, drives its lifecycle (`do_init` → `post_init` → `do_stop`), and registers its Telegram handlers (`mark_handlers`).
+`tri-lug` is a three-way group-chat message bridge between **Telegram ⇄ QQ ⇄ Matrix**. It is a plugin **module** (`modules/tri_lug.py`) for the external [antares-bot](https://github.com/Antares0982/antares-bot) Telegram bot framework. Running `antares_bot` from the repo root discovers and loads the module, drives its lifecycle (`do_init` → `post_init` → `do_stop`), and registers its Telegram handlers (`mark_handlers`).
 
 `docs/design.md` is the authoritative spec — read it before changing forwarding, reply, media, avatar, pin, or pause behavior. The notes below are the map; `design.md` has the per-feature rules.
 
@@ -16,10 +16,10 @@ The Python environment (incl. the `antares_bot` dependency, `mautrix`, `aiosqlit
 
 ```bash
 nix develop          # enter the dev shell (flake provides python3.14 + all deps)
-python main.py       # run the bot (needs a populated bot_cfg.py + live broker/appservice)
+antares_bot          # run the bot (needs a populated config + live broker/appservice)
 ```
 
-`bot_cfg.py` holds all secrets and config (`TriLugConfig`, broker creds, Matrix tokens) and is **gitignored** — it exists locally but is never committed.
+The framework loads `~/.config/antares_bot/bot_cfg.py` by default. Set `ANTARES_BOT_CONFIG` before importing the framework to select a different absolute path or a path starting with `~/`. This file contains secrets and must never be committed. Read bridge settings through `TriLugConfig.get` or `TriLugConfig.require` in `modules/config.py`. Tests use a temporary config in `tests/conftest.py`.
 
 Tests are **pytest**, assert-based, and fully network-free (RabbitMQ/NapCat/Matrix/Telegram all stubbed, `asyncio.sleep` injected so the 3s pacing is asserted via recorded durations rather than real waiting). Shared setup lives in `tests/conftest.py` (the `make_bridge`/`idmap`/`make_qq_transport` fixtures and the `FakeQQTransport` / event-builder helpers); `pyproject.toml` sets `asyncio_mode = "auto"` so `async def test_*` run without per-test markers. Run from the repo root:
 

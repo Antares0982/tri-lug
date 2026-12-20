@@ -19,7 +19,7 @@ from antares_bot.bot_logging import get_logger
 from antares_bot.framework import command_callback_wrapper, msg_handle_wrapper
 from antares_bot.module_base import TelegramBotModuleBase
 
-from bot_cfg import TriLugConfig
+from modules.config import TriLugConfig
 from modules.tri_lug_utils.adapters import MockAdapter
 from modules.tri_lug_utils.bridge_message import MATRIX, QQ, TG
 from modules.tri_lug_utils.idmap import IdMap
@@ -30,11 +30,10 @@ from modules.tri_lug_utils.router import Router
 from modules.tri_lug_utils.tg_adapter import TelegramAdapter
 
 if TYPE_CHECKING:
-    from telegram import Update
-    from telegram.ext import Application, BaseHandler
-
     from antares_bot.context import RichCallbackContext
     from antares_bot.framework import CallbackBase
+    from telegram import Update
+    from telegram.ext import Application, BaseHandler
 
 _LOGGER = get_logger(__name__)
 
@@ -45,68 +44,72 @@ ROOM_KEY = "default"
 class TriLug(TelegramBotModuleBase):
     def do_init(self) -> None:
         cfg = TriLugConfig
-        self._enabled = getattr(cfg, "ENABLED", True)
-        self._idmap = IdMap(cfg.DB_PATH)
-        self._router = Router(self._idmap, dry_run=getattr(cfg, "DRY_RUN", False))
+        self._enabled = cfg.get("ENABLED", True)
+        if not self._enabled:
+            return
+        self._idmap = IdMap(cfg.require("DB_PATH"))
+        self._dry_run = cfg.get("DRY_RUN", False)
+        self._router = Router(self._idmap, dry_run=self._dry_run)
         self._purge_task: asyncio.Task | None = None
-        self._tg_enabled = getattr(cfg, "TG_ENABLED", True)
         self._tg = self._build_tg_adapter(cfg)
         self._qq = self._build_qq_adapter(cfg)
         self._matrix = self._build_matrix_adapter(cfg)
         for adapter in (self._tg, self._qq, self._matrix):
             self._router.register(adapter)
 
-    def _build_tg_adapter(self, cfg):
+    def _build_tg_adapter(self, cfg: type[TriLugConfig]):
         """Real TelegramAdapter when enabled, else a MockAdapter so the bridge's
         TG side is detached: the bot still talks to Telegram for slash commands,
         but no group message is bridged in (handler not registered) or out (the
         mock only logs, never calls bot.send_*)."""
-        if not self._tg_enabled:
+        if not cfg.get("TG_ENABLED", True):
             return MockAdapter(TG, ROOM_KEY)
-        return TelegramAdapter(ROOM_KEY, cfg.TG_CHAT_ID)
+        return TelegramAdapter(ROOM_KEY, cfg.require("TG_CHAT_ID"))
 
-    def _build_qq_adapter(self, cfg):
+    def _build_qq_adapter(self, cfg: type[TriLugConfig]):
         """Real QQAdapter (RabbitMQ → relay → NapCat) when QQ_ENABLED, else a
         MockAdapter: no broker connection is opened and outbound renders are
         only logged."""
-        if not getattr(cfg, "QQ_ENABLED", False):
+        if not cfg.get("QQ_ENABLED", False):
             return MockAdapter(QQ, ROOM_KEY)
         transport = RabbitMQQQTransport(
-            host=cfg.RMQ_HOST,
-            port=cfg.RMQ_PORT,
-            user=cfg.RMQ_USER,
-            password=cfg.RMQ_PASS,
-            vhost=cfg.RMQ_VHOST,
-            cafile=cfg.RMQ_CAFILE,
-            certfile=cfg.RMQ_CERTFILE,
-            keyfile=cfg.RMQ_KEYFILE,
-            exchange=cfg.QQ_EXCHANGE,
+            host=cfg.require("RMQ_HOST"),
+            port=cfg.require("RMQ_PORT"),
+            user=cfg.require("RMQ_USER"),
+            password=cfg.require("RMQ_PASS"),
+            vhost=cfg.require("RMQ_VHOST"),
+            cafile=cfg.require("RMQ_CAFILE"),
+            certfile=cfg.require("RMQ_CERTFILE"),
+            keyfile=cfg.require("RMQ_KEYFILE"),
+            exchange=cfg.require("QQ_EXCHANGE"),
         )
-        qq = QQAdapter(ROOM_KEY, cfg.QQ_GROUP_ID, cfg.QQ_SELF_UIN, transport)
+        qq = QQAdapter(
+            ROOM_KEY, cfg.require("QQ_GROUP_ID"), cfg.require("QQ_SELF_UIN"), transport
+        )
         transport.bind_adapter(qq)
         return qq
 
-    def _build_matrix_adapter(self, cfg):
+    def _build_matrix_adapter(self, cfg: type[TriLugConfig]):
         """Real MatrixAdapter (appservice puppeting) when MATRIX_ENABLED, else a
         MockAdapter: no appservice listener is started and outbound renders are
         only logged."""
-        if not getattr(cfg, "MATRIX_ENABLED", False):
+        if not cfg.get("MATRIX_ENABLED", False):
             return MockAdapter(MATRIX, ROOM_KEY)
         return MatrixAdapter(
             ROOM_KEY,
-            homeserver=cfg.MATRIX_HS_URL,
-            server_name=cfg.MATRIX_SERVER_NAME,
-            as_id=cfg.MATRIX_AS_ID,
-            as_token=cfg.MATRIX_AS_TOKEN,
-            hs_token=cfg.MATRIX_HS_TOKEN,
-            bot_localpart=cfg.MATRIX_BOT_LOCALPART,
-            ghost_prefix=cfg.MATRIX_GHOST_PREFIX,
-            room_id=cfg.MATRIX_ROOM_ID,
-            listen_host=cfg.MATRIX_LISTEN_HOST,
-            listen_port=cfg.MATRIX_LISTEN_PORT,
+            homeserver=cfg.require("MATRIX_HS_URL"),
+            server_name=cfg.require("MATRIX_SERVER_NAME"),
+            as_id=cfg.require("MATRIX_AS_ID"),
+            as_token=cfg.require("MATRIX_AS_TOKEN"),
+            hs_token=cfg.require("MATRIX_HS_TOKEN"),
+            bot_localpart=cfg.require("MATRIX_BOT_LOCALPART"),
+            ghost_prefix=cfg.require("MATRIX_GHOST_PREFIX"),
+            room_id=cfg.require("MATRIX_ROOM_ID"),
+            listen_host=cfg.require("MATRIX_LISTEN_HOST"),
+            listen_port=cfg.require("MATRIX_LISTEN_PORT"),
         )
 
-    async def post_init(self, app: "Application") -> None:
+    async def post_init(self, app: Application) -> None:
         if not self._enabled:
             _LOGGER.info("[tri_lug] disabled via config, not starting bridge")
             return
@@ -119,10 +122,10 @@ class TriLug(TelegramBotModuleBase):
         self._purge_task = asyncio.create_task(self._purge_loop())
         _LOGGER.info(
             "[tri_lug] bridge started (tg=%s, qq=%s, matrix=%s, dry_run=%s)",
-            "real" if self._tg_enabled else "mock",
-            "real" if getattr(TriLugConfig, "QQ_ENABLED", False) else "mock",
-            "real" if getattr(TriLugConfig, "MATRIX_ENABLED", False) else "mock",
-            getattr(TriLugConfig, "DRY_RUN", False),
+            "real" if isinstance(self._tg, TelegramAdapter) else "mock",
+            "real" if isinstance(self._qq, QQAdapter) else "mock",
+            "real" if isinstance(self._matrix, MatrixAdapter) else "mock",
+            self._dry_run,
         )
 
     async def _purge_loop(self) -> None:
@@ -158,30 +161,32 @@ class TriLug(TelegramBotModuleBase):
             )
         return handlers
 
-    async def _on_tg_message(self, update: "Update", context: "RichCallbackContext"):
+    async def _on_tg_message(self, update: Update, context: RichCallbackContext):
         # Registered only when the TG adapter is live (see mark_handlers), so the
         # isinstance check also satisfies the type narrowing for on_update.
         if not self._enabled or not isinstance(self._tg, TelegramAdapter):
             return
         await self._tg.on_update(update)
 
-    async def stop_bridge(self, update: "Update", context: "RichCallbackContext"):
+    async def stop_bridge(self, update: Update, context: RichCallbackContext):
         """暂停消息桥接，直到进程重启或 /start_bridge。"""
         await self._toggle_bridge(update, paused=True)
 
-    async def start_bridge(self, update: "Update", context: "RichCallbackContext"):
+    async def start_bridge(self, update: Update, context: RichCallbackContext):
         """恢复被 /stop_bridge 暂停的消息桥接。"""
         await self._toggle_bridge(update, paused=False)
 
-    async def _toggle_bridge(self, update: "Update", *, paused: bool) -> None:
+    async def _toggle_bridge(self, update: Update, *, paused: bool) -> None:
         if not self._enabled:
             return
         chat = update.effective_chat
-        if chat is None or chat.id != TriLugConfig.TG_CHAT_ID:
+        if chat is None or chat.id != TriLugConfig.get("TG_CHAT_ID"):
             return
         self._router.set_paused(paused)
 
     async def do_stop(self) -> None:
+        if not self._enabled:
+            return
         if self._purge_task is not None:
             self._purge_task.cancel()
             self._purge_task = None
