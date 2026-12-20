@@ -1,3 +1,5 @@
+/main.py
+
 # mautrix
 mx-state.json
 
@@ -9,7 +11,7 @@ mx-state.json
 data/
 
 # Config (contains secrets)
-bot_cfg.py
+/bot_cfg.py
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
