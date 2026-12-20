@@ -258,7 +258,7 @@ def _load_card(raw: str | None) -> dict | None:
     for candidate in (raw, html.unescape(raw)):
         try:
             obj = json.loads(candidate)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             continue
         if isinstance(obj, dict):
             return obj

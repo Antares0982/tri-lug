@@ -1,5 +1,5 @@
 {
-  description = "A very basic flake";
+  description = "tri-lug bridge development environment";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -10,45 +10,19 @@
   };
 
   outputs =
-    inputs@{
-      self,
-      nixpkgs,
-      antares-bot,
-      ...
-    }:
+    { nixpkgs, antares-bot, ... }:
     let
-      # nixpkgs' pythonMetadataCheckPhase rejects these: the upstream aiormq /
-      # aio-pika release tags carry a pyproject version that differs from the tag.
-      pythonMetadataFixes = final: prev: {
-        pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
-          (pyfinal: pyprev: {
-            aiormq = pyprev.aiormq.overrideAttrs { dontCheckPythonMetadata = true; };
-            aio-pika = pyprev.aio-pika.overrideAttrs { dontCheckPythonMetadata = true; };
-          })
-        ];
-      };
-      forAllSystems =
-        function:
-        nixpkgs.lib.genAttrs
-          [
-            "x86_64-linux"
-            "aarch64-linux"
-            "aarch64-darwin"
-          ]
-          (
-            system:
-            function (
-              import nixpkgs {
-                inherit system;
-                overlays = [ pythonMetadataFixes ];
-              }
-            )
-          );
+      forAllSystems = nixpkgs.lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
     in
     {
-      devShells = forAllSystems (pkgs: rec {
-        default = pkgs.callPackage ./shell.nix {
-          antares-bot = antares-bot.modules.default;
+      devShells = forAllSystems (system: {
+        default = import ./shell.nix {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit antares-bot;
         };
       });
     };

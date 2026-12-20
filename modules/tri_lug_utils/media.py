@@ -199,7 +199,7 @@ async def tgs_to_gif(data: bytes) -> bytes | None:
         return None
     try:
         lottie = gzip.decompress(data)
-    except (OSError, EOFError):
+    except OSError, EOFError:
         _LOGGER.warning("[media] .tgs payload is not gzipped", exc_info=True)
         return None
     return await _run(

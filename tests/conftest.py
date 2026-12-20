@@ -7,11 +7,35 @@ rather than by blocking.
 
 from __future__ import annotations
 
-import logging
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
-from antares_bot.bot_logging import PikaHandler
+# antares_bot reads its config once at import, before pytest fixtures run.
+_TEST_CONFIG = """\
+class BasicConfig:
+    TOKEN = "000000:test"
+    MASTER_ID = 1
+
+
+class AntaresBotConfig:
+    PIKA_LOGGER_ENABLED = False
+
+
+class TriLugConfig:
+    HEADER_REWRITES = []
+"""
+
+with TemporaryDirectory() as _dir, pytest.MonkeyPatch.context() as _patch:
+    _path = Path(_dir) / "bot_cfg.py"
+    _path.write_text(_TEST_CONFIG, encoding="utf-8")
+    _patch.setenv("ANTARES_BOT_CONFIG", str(_path))
+    from antares_bot import init_hooks
+
+# The bridge also imports bot_cfg directly for header rewrites.
+sys.modules["bot_cfg"] = init_hooks._user_cfg
 
 from modules.tri_lug_utils.adapters import MockAdapter
 from modules.tri_lug_utils.bridge_message import MATRIX, QQ, TG
@@ -27,20 +51,6 @@ from modules.tri_lug_utils.router import Router
 ROOM = "default"
 GROUP_ID = 222
 SELF_UIN = 10000
-
-
-def _strip_pika_log_handlers() -> None:
-    """The suite is network-free, but in a dev environment with broker creds the
-    antares_bot Pika logging handler is active: on every WARNING+ record it
-    schedules a background RabbitMQ publish (`create_task(send_message(...))`)
-    that never resolves without a broker and wedges the per-test event loop at
-    teardown. Strip those handlers so test logging stays local."""
-    for lg in logging.Logger.manager.loggerDict.values():
-        if isinstance(lg, logging.Logger):
-            lg.handlers = [h for h in lg.handlers if not isinstance(h, PikaHandler)]
-
-
-_strip_pika_log_handlers()
 
 
 def gif_bytes(frames: int = 1) -> bytes:

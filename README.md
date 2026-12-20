@@ -45,7 +45,9 @@ python main.py               # 运行（需要已填好的 bot_cfg.py）
 nix develop -c python main.py
 ```
 
-`shellHook` 会在仓库根目录生成 `.nix-pyenv` 符号链接（指向 nix store 里的 site-packages），供编辑器/类型检查器找到依赖，同时作为 GC root 防止依赖被回收。
+`shellHook` 会在仓库根目录生成 `.nix-pyenv` 符号链接，指向 Nix store 里的 Python 虚拟环境。编辑器可使用 `.nix-pyenv/bin/python`，该链接也作为 GC root 防止环境被回收。
+
+在 `pyproject.toml` 里修改项目的 Python 依赖后，运行 `uv lock` 并提交 `uv.lock`。`antares-bot` 由 `flake.lock` 锁定，通过框架的 uv2nix overlay 加入环境。更新框架用 `nix flake update antares-bot`。
 
 常驻运行自行套 systemd / tmux 即可，例如：
 

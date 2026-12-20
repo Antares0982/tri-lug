@@ -1,4 +1,22 @@
+[project]
+name = "tri-lug"
+version = "0.0.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "aio-pika",
+    "aiohttp",
+    "aiosqlite",
+    "mautrix",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
+[tool.uv]
+package = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]  # repo root on sys.path so `import modules.*` resolves
 asyncio_mode = "auto"  # async test_* run without per-test @pytest.mark.asyncio
+asyncio_default_fixture_loop_scope = "function"
